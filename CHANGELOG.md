@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- **No "did you mean" for an empty input.** `nofly add` with no kind and an empty flag name such as `--=x` no longer suggest `mcp` or `--strict`.
+
 ## [0.3.62] - 2026-12-12
 
 ### CI

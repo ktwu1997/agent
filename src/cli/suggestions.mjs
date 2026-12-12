@@ -16,6 +16,7 @@ export function levenshtein(a, b) {
 
 export function didYouMean(input, candidates) {
   const needle = String(input).toLowerCase();
+  if (!needle.trim()) return null;
   let best = null;
   let bestDistance = Infinity;
 
