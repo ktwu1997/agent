@@ -12,6 +12,14 @@ function slugName(words, fallback) {
   return slug || fallback;
 }
 
+// Skill and subagent names: lowercase letters, numbers and hyphens, as Claude Code and Agent Skills expect.
+function kebabName(words, fallback) {
+  const slug = words.join('-').replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase().replace(/^-+/, '').slice(0, 64).replace(/-+$/, '');
+  return slug || fallback;
+}
+
+const KEBAB_KINDS = new Set(['skill', 'subagent']);
+
 function cmdNewAgent(flags, positional) {
   const framework = String(flags.framework || AGENT_FRAMEWORKS[0]).toLowerCase();
   if (!AGENT_FRAMEWORKS.includes(framework)) {
@@ -53,7 +61,7 @@ export function cmdNew(flags, positional) {
     console.error(red('✗') + ` Usage: ${bold('nofly new ' + Object.keys(NEW_TEMPLATES).join('|') + '|agent [name]')}`);
     process.exit(EXIT_USAGE);
   }
-  const name = slugName(positional.slice(1), kind === 'rules' ? 'rules' : `my-${kind}`);
+  const name = (KEBAB_KINDS.has(kind) ? kebabName : slugName)(positional.slice(1), kind === 'rules' ? 'rules' : `my-${kind}`);
   const { file, content } = tmpl(name);
   const target = path.resolve(file);
   if (fs.existsSync(target) && !flags.force) {

@@ -192,6 +192,25 @@ test('every scaffold NoFly ships gates clean under its own rules', () => {
   }
 });
 
+test('a skill or subagent scaffold gets a lowercase, hyphenated name; a command keeps its own', () => {
+  const s = sandbox();
+  try {
+    assert.equal(s.run(['new', 'skill', 'My Skill']).status, 0);
+    assert.match(fs.readFileSync(path.join(s.dir, 'my-skill', 'SKILL.md'), 'utf8'), /^---\nname: my-skill\n/);
+    assert.equal(s.run(['new', 'subagent', 'Release Notes.v2']).status, 0);
+    assert.match(fs.readFileSync(path.join(s.dir, '.claude', 'agents', 'release-notes-v2.md'), 'utf8'), /^---\nname: release-notes-v2\n/);
+    assert.equal(s.run(['new', 'skill', '__Data_Loader..']).status, 0);
+    assert.ok(fs.existsSync(path.join(s.dir, 'data-loader', 'SKILL.md')), 'separators collapse and trim to single dashes');
+    assert.equal(s.run(['new', 'skill', `${'A'.repeat(63)}.b`]).status, 0);
+    assert.ok(fs.existsSync(path.join(s.dir, 'a'.repeat(63), 'SKILL.md')), 'the 64-character cut leaves no trailing dash');
+    assert.equal(s.run(['new', 'command', 'Run.Tests']).status, 0);
+    assert.ok(fs.existsSync(path.join(s.dir, '.claude', 'commands', 'Run.Tests.md')), 'a command keeps its file-name rule');
+    assert.deepEqual(fs.readdirSync(s.dir).filter((f) => !f.startsWith('.')).sort(), ['a'.repeat(63), 'data-loader', 'my-skill']);
+  } finally {
+    s.done();
+  }
+});
+
 test('a scaffold name can never point outside the project', () => {
   const s = sandbox();
   try {
