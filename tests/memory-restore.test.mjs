@@ -75,6 +75,20 @@ function runCli(args, home, env) {
   });
 }
 
+test('with no key, memory-restore exits 3 with the shared not-configured message, like the other platform commands', async () => {
+  for (const [args, name] of [[['memory-restore'], 'memory-restore'], [['admin', 'memory-restore'], 'admin memory-restore']]) {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'nofly-restore-nokey-'));
+    try {
+      const r = await runCli(args, home, {});
+      assert.equal(r.code, 3, `${args.join(' ')}: ${r.out}`);
+      assert.match(r.out, new RegExp(`nofly ${name} runs on the NoFly platform, so it needs an org key`), args.join(' '));
+      assert.match(r.out, /Settings → API Keys/, args.join(' '));
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  }
+});
+
 test('end to end: the hook writes the restored version back and tells the server what it read back', async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'nofly-restore-'));
   const file = path.join(home, 'work', 'CLAUDE.md');

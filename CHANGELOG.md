@@ -6,6 +6,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- **`nofly memory-restore` with no org key exits 3**, with the same not-configured message as `scan-zip`, `redteam` and `llm-proxy`, instead of exiting 1, which it also uses when a restore fails.
+
 ## [0.3.62] - 2026-12-12
 
 ### CI

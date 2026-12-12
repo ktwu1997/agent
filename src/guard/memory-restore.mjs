@@ -7,6 +7,7 @@ import { keyedFetch } from '../core/keyed-fetch.mjs';
 import { guardTimeoutMs } from '../core/circuit-breaker.mjs';
 import { writeFileAtomic } from '../core/json-file.mjs';
 import { readRegularText } from '../core/safe-read.mjs';
+import { exitNotConfigured } from '../core/exit-codes.mjs';
 
 const realOf = (p) => {
   try {
@@ -138,10 +139,7 @@ export function restoreSummary(result) {
 export async function cmdMemoryRestore() {
   const { loadConfig, resolveSettings } = await import('../core/config.mjs');
   const settings = resolveSettings(loadConfig());
-  if (!settings.apiKey) {
-    console.error('NoFly is not configured on this machine. Run: nofly init --key nfy_…');
-    process.exit(1);
-  }
+  if (!settings.apiKey) exitNotConfigured();
   const result = await applyPendingRestores({ url: settings.url, apiKey: settings.apiKey });
   const lines = restoreSummary(result);
   console.log(lines.length ? lines.join('\n') : 'No rolled-back memory files are waiting for this machine.');
