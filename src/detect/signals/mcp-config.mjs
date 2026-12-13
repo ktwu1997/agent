@@ -448,6 +448,7 @@ export const KNOWN_VULNERABLE_MCP = [
   { ecosystem: 'python', pkg: 'serena-agent', ranges: [{ fixed: '1.5.2' }], cve: 'CVE-2026-49471', severity: 'HIGH' },
   { ecosystem: 'npm', pkg: 'functype-mcp-server', ranges: [{ fixed: '1.4.4' }], cve: 'CVE-2026-59176', severity: 'HIGH' },
   { ecosystem: 'npm', pkg: 'auth-fetch-mcp', ranges: [{ fixed: '3.0.2' }], cve: 'CVE-2026-49857', severity: 'HIGH' },
+  { ecosystem: 'python', pkg: 'zotero-mcp-server', versions: ['0.18.1'], malware: true, cve: 'GHSA-997x-r2vh-w8r5', severity: 'CRITICAL' },
 ];
 const vparts = (v) => v.replace(/^[v=~^]+/, '').split(/[.+-]/).map((p) => (/^\d+$/.test(p) ? Number(p) : NaN)).filter((n) => !Number.isNaN(n));
 function versionLt(a, b) {
@@ -458,8 +459,9 @@ function versionLt(a, b) {
 export function knownVulnerable(ecosystem, pkg, version) {
   if (!ecosystem || !pkg || !version || !/^[v=]?\d/.test(version)) return null;
   const name = ecosystem === 'python' ? pkg.toLowerCase().replace(/[-_.]+/g, '-') : pkg.toLowerCase();
-  return KNOWN_VULNERABLE_MCP.find((k) => k.ecosystem === ecosystem && k.pkg === name &&
-    k.ranges.some((r) => (!r.from || !versionLt(version, r.from)) && versionLt(version, r.fixed))) ?? null;
+  const exact = version.replace(/^[v=]+/, '');
+  return KNOWN_VULNERABLE_MCP.find((k) => k.ecosystem === ecosystem && k.pkg === name && (k.versions?.includes(exact) ||
+    k.ranges?.some((r) => (!r.from || !versionLt(version, r.from)) && versionLt(version, r.fixed)))) ?? null;
 }
 
 /* ─── the rules (launch-surface.ts) ──────────────────────────────────────── */
@@ -871,7 +873,8 @@ export function gradeServer(s) {
   const mounted = new Set();
   if (pkg) {
     const vuln = knownVulnerable(launch.ecosystem, pkg, launch.version);
-    if (vuln) push(vuln.severity, `MCP server "${s.name}" is pinned to a vulnerable release of ${pkg} (${vuln.cve})`, `Upgrade "${pkg}" to ${vuln.ranges[vuln.ranges.length - 1].fixed} or later and pin that release.`, launch.spec);
+    if (vuln?.malware) push(vuln.severity, `MCP server "${s.name}" is pinned to a malicious release of ${pkg} (${vuln.cve})`, 'Remove this server and audit for compromise.', launch.spec);
+    else if (vuln) push(vuln.severity, `MCP server "${s.name}" is pinned to a vulnerable release of ${pkg} (${vuln.cve})`, `Upgrade "${pkg}" to ${vuln.ranges[vuln.ranges.length - 1].fixed} or later and pin that release.`, launch.spec);
     const r = launch.registry;
     if (r?.plaintext) push('HIGH', `MCP server "${s.name}" installs from a registry over plaintext HTTP`, 'Use an https:// registry.', r.url);
     else if (r?.extra) push('MEDIUM', `MCP server "${s.name}" resolves packages from an extra index (dependency confusion)`, 'Use a single index that proxies the public one, or pin an exact version and hash.', r.url);

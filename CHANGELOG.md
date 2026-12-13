@@ -6,6 +6,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 - **`nofly new skill` and `nofly new subagent` write a lowercase, hyphenated name.** Capitals become lowercase and `.`, `_` and other separators become a single `-`, so `"My Skill"` makes `my-skill/SKILL.md` with `name: my-skill` and `"Release Notes.v2"` makes `.claude/agents/release-notes-v2.md`. Commands keep their current file-name rule.
+- **zotero-mcp-server 0.18.1 is blocked as malware (GHSA-997x-r2vh-w8r5).** An MCP server pinned to that PyPI release is a critical finding, and the runtime hook refuses `pip`, `uv` and `pipx` installs of it, offline too. Other releases are not flagged (#138).
 
 ### Fixed
 - `nofly gate --all <folder> --sarif=<file>` writes the SARIF file and still prints the report (#88).

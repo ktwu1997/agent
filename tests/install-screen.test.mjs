@@ -89,6 +89,22 @@ test('with no server configured, the hook refuses a malicious package from the s
   assert.equal((await guard('pip install requests')).decision, null);
 });
 
+test('GHSA-997x-r2vh-w8r5: installing zotero-mcp-server 0.18.1 is refused offline, other releases are not', async () => {
+  for (const cmd of ['pip install zotero-mcp-server==0.18.1', 'uv pip install Zotero_MCP_Server==0.18.1', 'uvx zotero-mcp-server==0.18.1', 'pipx install zotero-mcp-server==0.18.1']) {
+    const [f, ...rest] = installFindings(cmd);
+    assert.equal(rest.length, 0, cmd);
+    assert.equal(f?.severity, 'CRITICAL', cmd);
+    assert.match(f.label, /^Malicious dependency: zotero[-_]mcp[-_]server@0\.18\.1$/i, cmd);
+    assert.match(f.detail, /GHSA-997x-r2vh-w8r5/, cmd);
+  }
+  for (const cmd of ['pip install zotero-mcp-server==0.18.0', 'pip install zotero-mcp-server==0.18.2', 'npm install zotero-mcp-server@0.18.1']) {
+    assert.deepEqual(installFindings(cmd), [], cmd);
+  }
+  const out = await guard('pip install zotero-mcp-server==0.18.1');
+  assert.equal(out.decision, 'deny', out.stdout);
+  assert.match(out.reason, /Malicious dependency: zotero-mcp-server@0\.18\.1/);
+});
+
 test('an MCP server launching a package with two letters swapped is flagged, like on the server', () => {
   const doc = JSON.stringify({ mcpServers: { web: { command: 'npx', args: ['-y', 'exrpess@4.18.2'] } } });
   const titles = localGate(doc, { kind: 'mcp', path: '.mcp.json' }).findings.map((f) => f.title);

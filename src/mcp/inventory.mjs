@@ -89,7 +89,7 @@ export function collectMcpInventory(root, entries, { machine = true, home, file 
 }
 
 function lastFix(seed) {
-  return seed.ranges[seed.ranges.length - 1]?.fixed ?? null;
+  return seed.ranges?.[seed.ranges.length - 1]?.fixed ?? null;
 }
 
 function severityAlert(severity) {

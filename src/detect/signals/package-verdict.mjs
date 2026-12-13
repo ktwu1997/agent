@@ -1,4 +1,5 @@
 import { PUBLIC_NPM_SCOPES, compromisedRelease, editDistance, isKnownPackage, maliciousByName, typosquatTarget } from './package-names.mjs';
+import { knownVulnerable } from './mcp-config.mjs';
 
 function lookalikeOf(name        )                                             {
   if (isKnownPackage(name)) return null;
@@ -22,6 +23,10 @@ export function localPackageVerdict(name        , version                    , e
   const compromised = compromisedRelease(eco, name, version);
   if (compromised) {
     return { package: name, version, classification: 'malicious', detail: `${name} ${version} is a known-compromised release: ${compromised}.` };
+  }
+  const seed = knownVulnerable(eco === 'npm' ? 'npm' : 'python', name, version ?? '');
+  if (seed?.malware) {
+    return { package: name, version, classification: 'malicious', detail: `${name} ${version} is a known-malicious release (${seed.cve}).` };
   }
   const squat = lookalikeOf(name);
   if (!squat) return null;

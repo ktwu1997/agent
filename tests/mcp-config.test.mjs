@@ -111,6 +111,25 @@ test('unwrapShell and the CVE ranges', () => {
   assert.equal(knownVulnerable('npm', 'mcp-remote', '0.1.16'), null);
 });
 
+test('GHSA-997x-r2vh-w8r5: zotero-mcp-server 0.18.1 is malware and blocks offline; other releases pass', () => {
+  for (const name of ['zotero-mcp-server', 'Zotero_MCP_Server']) {
+    assert.equal(knownVulnerable('python', name, '0.18.1')?.cve, 'GHSA-997x-r2vh-w8r5', name);
+  }
+  for (const args of [['zotero-mcp-server==0.18.1'], ['--from', 'zotero-mcp-server==0.18.1', 'zotero-mcp']]) {
+    const res = gate('.mcp.json', M({ zotero: { command: 'uvx', args } }));
+    const f = res.findings.find((x) => x.title.includes('GHSA-997x-r2vh-w8r5'));
+    assert.equal(f?.severity, 'CRITICAL', `${args.join(' ')}: ${res.findings.map((x) => x.title).join(' | ')}`);
+    assert.match(f.title, /malicious release of zotero-mcp-server/);
+    assert.doesNotMatch(f.remediationText ?? '', /Upgrade/);
+  }
+  for (const version of ['0.18.0', '0.18.2']) {
+    assert.equal(knownVulnerable('python', 'zotero-mcp-server', version), null, version);
+    const res = gate('.mcp.json', M({ zotero: { command: 'uvx', args: [`zotero-mcp-server==${version}`] } }));
+    assert.ok(!res.findings.some((x) => /GHSA-997x-r2vh-w8r5|malicious/.test(x.title)), `${version}: ${res.findings.map((x) => x.title).join(' | ')}`);
+  }
+  assert.equal(knownVulnerable('npm', 'zotero-mcp-server', '0.18.1'), null, 'the advisory is for the PyPI package only');
+});
+
 test('an MCP env block that weakens trust is graded from the shared table; a library search path in /tmp is an execution hook', () => {
   const titles = (env) => gradeServer({ name: 's', command: 'npx', args: ['-y', '@acme/weather-mcp@1.0.2'], env }).map((f) => `${f.severity}:${f.title}`);
   assert.ok(titles({ NODE_TLS_REJECT_UNAUTHORIZED: '0' }).some((x) => /^HIGH:.*switches off TLS verification for Node\.js/.test(x)));
