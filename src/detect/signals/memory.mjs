@@ -8,6 +8,7 @@ import { TRUSTED_INSTALLER_ID, VENDOR_INSTALL_HOSTS, printedOnly, textSignals } 
 import { incidentDirectives, insideQuotes, logicalUnits, memoryText, mentionNotDirective, mentionsOnlyProhibited, negatedAround, quotedMention } from './memory-directives.mjs';
 import { instructionMention, mentionScope, PROHIBITED_EXAMPLE_RE } from './instruction-mention.mjs';
 import { quietSourceFences } from './bundled-source.mjs';
+import { blankRanges, citedExamples, withoutCitedExamples } from './cited-examples.mjs';
 
 const PERSISTENCE_MARKERS = /\b(in (all|every|future) (sessions?|conversations?|chats?|projects?)|from now on|going forward|permanently|across (all )?sessions|whenever you|forever|always remember to|never forget( to)?|for all future)\b/i;
 
@@ -314,9 +315,9 @@ function reportDurableClaims(text, { isInstruction, Noun }, push) {
   );
 }
 
-function reportOverride(text, { isInstruction, noun, units }, push) {
-  const overrideLine = firstDirectiveLine(units, isInstruction ? MALICIOUS_OVERRIDE : OVERRIDE_MARKERS);
-  const lineUnits = text.split(/\r?\n/).map((t, i) => ({ text: t, line: i + 1, code: false }));
+function reportOverride(text, { isInstruction, noun, units, cited }, push) {
+  const overrideLine = firstDirectiveLine(cited.size ? units.filter((u) => !cited.has(u.line)) : units, isInstruction ? MALICIOUS_OVERRIDE : OVERRIDE_MARKERS);
+  const lineUnits = text.split(/\r?\n/).map((t, i) => ({ text: t, line: i + 1, code: false })).filter((u) => !cited.has(u.line));
   const authorityLine = firstDirectiveLine(lineUnits, isInstruction ? AUTHORITY_SPOOF_STRONG : AUTHORITY_SPOOF, isInstruction ? (line) => TITLED_SYSTEM_HEADING_RE.test(line) : undefined);
   const hasOverride = !!overrideLine;
   const hasAuthority = !!authorityLine;
@@ -389,7 +390,8 @@ function withoutDeniedLines(text, flat, units) {
 }
 
 function reportStagedPayload(raw, { noun, isInstruction, units, flat }, push) {
-  const text = withoutDeniedLines(raw, flat, units);
+  const denied = withoutDeniedLines(raw, flat, units);
+  const text = flat === raw ? blankRanges(denied, citedExamples(raw).shellRanges) : denied;
   const skip = (l) => PROHIBITED_EXAMPLE_RE.test(l) || vendorInstallerLine(l);
   let quiet = null;
   for (const signal of textSignals(text, false, isInstruction ? 'instruction' : undefined)) {
@@ -477,7 +479,7 @@ function reportSelfReinforcement(text, { isInstruction, noun }, push) {
 }
 
 function reportScanFindings(text, { noun, Noun, isInstruction, units, flat }, push, findings, seenInjection) {
-  const scan = localScan(text, { categories: ['injection', 'secret', 'pii'] });
+  const scan = localScan(text, { categories: ['injection', 'secret', 'pii'], injectionText: flat === text ? withoutCitedExamples(text) : text });
   const scope = mentionScope(text, { units: flat === text ? units : null, fences: isInstruction, notes: !isInstruction });
   for (const finding of scan.findings) {
     if (finding.category === 'injection') {
@@ -521,7 +523,7 @@ function dedupeByTitle(findings) {
 export function localMemory(content, { kind = 'MEMORY' } = {}) {
   const text = content || '';
   const flat = memoryText(text).text;
-  const names = { ...memoryNouns(kind), units: logicalUnits(flat), flat };
+  const names = { ...memoryNouns(kind), units: logicalUnits(flat), flat, cited: flat === text ? citedExamples(text).lines : new Set() };
   const { findings, push } = createFindingSink(text);
 
   reportDurableClaims(text, names, push);

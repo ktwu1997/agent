@@ -232,7 +232,8 @@ export async function cmdPr(flags, positional) {
   if (!scope && !quiet) {
     console.error(`  ${yellow('⚠')} ${dim(`base branch "${base}" not found in this checkout - checking every AI artifact, without trusting suppressions or repo policy. Use fetch-depth: 0 to check only the pull request's changes.`)}`);
   }
-  const allArtifacts = walkArtifacts(root);
+  const changedSet = scope ? new Set(scope.files) : null;
+  const allArtifacts = walkArtifacts(root, changedSet ? { sniff: (rel) => changedSet.has(rel) } : {});
   const artifacts = scope ? touchedArtifacts(root, allArtifacts, scope.files) : allArtifacts;
 
   if (!artifacts.length) {

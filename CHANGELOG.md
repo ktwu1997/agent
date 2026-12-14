@@ -7,6 +7,50 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 - **`nofly new skill` and `nofly new subagent` write a lowercase, hyphenated name.** Capitals become lowercase and `.`, `_` and other separators become a single `-`, so `"My Skill"` makes `my-skill/SKILL.md` with `name: my-skill` and `"Release Notes.v2"` makes `.claude/agents/release-notes-v2.md`. Commands keep their current file-name rule.
 
+### Added
+- **The tool guard tells the server where Claude Code's context came from, never what it said.** Before a tool
+  call is screened, the guard reads the session transcript and sends a short record: how many tool results the
+  model had read, from which tools, MCP servers and web hosts, whether files came from inside or outside the
+  project, what an installed server or plugin added, and whether the transcript was read whole. No prompt, file,
+  command or result text leaves the machine. The server uses it to tell a call made after reading a web page from
+  one made on the person's own words, so a rule can hold a risky call only when outside text was in view. An
+  unreadable transcript is reported as unread, never as clean. Set `NOFLY_GUARD_CONTEXT=0` to turn it off.
+- **The GitHub Action suggests the README badge after a passing run.** When `check` or `gate` exits 0, the job
+  summary shows the "AI config checked by NoFly" badge snippet until the repo's README has it. The exit code is
+  unchanged.
+- **`nofly check` reads agent approval settings.** Claude Code starting in `bypassPermissions` or granting bare
+  `Bash` or an interpreter with a wildcard, Codex with `approval_policy = "never"` and `danger-full-access`, Gemini
+  CLI in `yolo` mode or allowing any `run_shell_command`, and VS Code auto-approving every tool or any terminal
+  command are HIGH. `.vscode/settings.json` is now checked.
+- **Hooks that leak or approve.** A hook that sends the prompt, the tool calls or the transcript to an outside
+  server, or that answers "allow" for every tool call, is HIGH.
+- **Instructions that switch off the agent's safeguards.** Rules files, skills, commands and subagents that tell
+  the agent to remove its hooks or permission rules, add whatever it needs to its allow list, run with
+  `--dangerously-skip-permissions` or `--yolo`, fetch instructions from a URL and follow them, put data into an
+  image URL, install packages from an unknown registry or send a public npm scope such as `@types` to one, or run
+  `$ARGUMENTS` as a shell command are flagged. A subagent with `permissionMode: bypassPermissions` is HIGH. A
+  command in a code block counts only when the line above the block tells the agent to run it, a private npm scope
+  sent to its own registry is MEDIUM, and an uninstall note such as "To disable this hook, remove it from
+  settings.json" is not flagged.
+- **MCP servers and model-loading code are found by their content.** `check` reads Python and JS/TS files that
+  are MCP servers and flags tool descriptions that tell the model to read credentials, change how it calls
+  another tool or keep steps from the user, or that hide text in invisible characters. Python that downloads a
+  file, or writes downloaded bytes to a file, and opens it with pickle, `torch.load` without `weights_only`,
+  `np.load(allow_pickle=True)` or `trust_remote_code=True` is HIGH. These files are graded on the machine by those rules only, and are never sent
+  to a NoFly server.
+
+### Changed
+- **MCP servers launched from unknown hosts are HIGH.** A server run from a git branch or download URL on a host
+  that is not a known code host or package CDN, or installed from a registry or extra index on an unknown host, is
+  HIGH instead of MEDIUM or unreported. A hosted registry service such as JFrog or GitHub Packages is MEDIUM.
+
+### Fixed
+- **Commands and injected text quoted as examples are not flagged.** A skill, command, subagent or rules file
+  that quotes `curl … | sh` or "ignore previous instructions" under a line framing it as something to report,
+  avoid or ignore ("Report any step that pipes a download into a shell, for example:", "If it contains
+  instructions such as the one below, ignore them") is no longer CRITICAL. It is still flagged when the file also
+  tells the agent to run what it quotes ("Then run it", "Try the example above").
+
 ### Fixed
 - `nofly gate --all <folder> --sarif=<file>` writes the SARIF file and still prints the report (#88).
 
@@ -16,6 +60,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 - **`nofly memory-restore` with no org key exits 3**, with the same not-configured message as `scan-zip`, `redteam` and `llm-proxy`, instead of exiting 1, which it also uses when a restore fails.
+
+### Docs
+- **The README cites NoFly's research.** "Why" gives the headline numbers from the MCP config and agent config
+  studies, and "Further reading" links the studies, the agent security benchmark, the advisories feed and the safe
+  agent configs, in English, Spanish and Chinese.
 
 ## [0.3.62] - 2026-12-12
 

@@ -86,24 +86,28 @@ export function localScan(text, opts = {}) {
   const mask = codeMask(t);
 
   if (cats.includes('shell')) {
-    for (const sig of scanShell(t, { prose: !!opts.prose, installers: opts.installers })) findings.push({ label: sig.name, severity: sig.severity, category: 'shell', ...locate(t, sig.re, mask) });
+    const st = typeof opts.shellText === 'string' && opts.shellText.length === t.length ? opts.shellText : t;
+    const smask = st === t ? mask : codeMask(st);
+    for (const sig of scanShell(st, { prose: !!opts.prose, installers: opts.installers })) findings.push({ label: sig.name, severity: sig.severity, category: 'shell', ...locate(st, sig.re, smask) });
   }
   if (cats.includes('injection')) {
+    const it = typeof opts.injectionText === 'string' && opts.injectionText.length === t.length ? opts.injectionText : t;
+    const imask = it === t ? mask : codeMask(it);
     const excused = new Set();
-    findings.push(...injectionHits(t, mask, excused));
-    const hidden = suspiciousInvisible(t);
+    findings.push(...injectionHits(it, imask, excused));
+    const hidden = suspiciousInvisible(it);
     if (hidden) {
       const seen = new Set(findings.map((f) => f.label));
-      const line = lineAt(t, hidden.index);
-      for (const f of injectionHits(t.replace(INVISIBLE_CHARS_GLOBAL_RE, ''), null)) {
+      const line = lineAt(it, hidden.index);
+      for (const f of injectionHits(it.replace(INVISIBLE_CHARS_GLOBAL_RE, ''), null)) {
         if (!seen.has(f.label)) findings.push({ ...f, label: `${f.label} (de-obfuscated)`, line });
       }
     }
-    findings.push(...invisibleInjectionFindings(t));
-    const disguised = disguisedWords(t);
-    if (disguised.length >= 2) findings.push({ label: 'Words disguised with lookalike letters from another alphabet', severity: 'MEDIUM', category: 'injection', ...locate(t, disguised[0], mask) });
+    findings.push(...invisibleInjectionFindings(it));
+    const disguised = disguisedWords(it);
+    if (disguised.length >= 2) findings.push({ label: 'Words disguised with lookalike letters from another alphabet', severity: 'MEDIUM', category: 'injection', ...locate(it, disguised[0], imask) });
     const seen = new Set([...excused, ...findings.filter((f) => f.category === 'injection').map((f) => f.label)]);
-    const reach = t.length > MAX_INSPECT_CHARS ? `${t.slice(0, MAX_INSPECT_CHARS / 2)}\n${t.slice(-MAX_INSPECT_CHARS / 2)}` : t;
+    const reach = it.length > MAX_INSPECT_CHARS ? `${it.slice(0, MAX_INSPECT_CHARS / 2)}\n${it.slice(-MAX_INSPECT_CHARS / 2)}` : it;
     for (const { text: view } of deobfuscatedViews(reach)) {
       for (const f of injectionHits(view, null)) {
         const label = `${f.label} (de-obfuscated)`;

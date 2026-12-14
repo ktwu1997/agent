@@ -37,6 +37,12 @@ Los agentes de programación con IA ejecutan comandos de shell, instalan servido
 delante, con tus credenciales y en tu máquina. Un README envenenado, un paquete MCP comprometido o un `curl | sh`
 alucinado, y el agente está ejecutando código de otra persona.
 
+Las configuraciones que lo permiten son habituales. De los servidores MCP que 9.411 repositorios públicos lanzan con
+`npx` o `uvx`, el 92% no fija ninguna versión, así que cada arranque ejecuta lo que npm o PyPI sirvan ese día, y 53 de
+esos repositorios lanzan paquetes que llegaron a publicar malware ([estudio de configuraciones MCP](https://github.com/nofly-org/mcp-config-study)).
+En el 45% de los archivos personales de aprobación de Claude Code subidos al repositorio que tienen reglas de permiso,
+el agente puede ejecutar cualquier código sin preguntar ([estudio de configuraciones de agentes](https://github.com/nofly-org/agent-config-study)).
+
 NoFly se coloca donde pasa cada acción: los propios hooks del agente. Revisa cada llamada a herramienta, cada resultado
 y cada prompt **antes** de que surta efecto, y examina los artefactos de IA de tu repositorio (configuraciones MCP,
 Skills, comandos slash, hooks, archivos de reglas) antes de que lleguen a cargarse. Las comprobaciones más importantes
@@ -180,7 +186,8 @@ servidor. `nofly pr --init` escribe un workflow que publica un Check Run con ano
 `nofly install-precommit --pre-receive` rechaza el push en el propio servidor. ¿Prefieres npm a secas?
 `npx @nofly/agent check --strict` en cualquier job hace lo mismo.
 
-¿Proteges tu repo? Dilo en su README:
+¿Proteges tu repo? Dilo en su README. Cuando `check` o `gate` pasan, la Action muestra este fragmento en el resumen
+del job hasta que tu README tenga la insignia:
 
 [![AI config checked by NoFly](https://img.shields.io/badge/AI_config-checked_by_NoFly-0E2235)](https://github.com/nofly-org/agent)
 
@@ -315,8 +322,19 @@ Gracias a todas las personas que han hecho NoFly mejor.
 
 ## Lecturas adicionales
 
-[Awesome AI Agent Security](https://github.com/nofly-org/awesome-ai-agent-security) reúne las herramientas, estándares
-y artículos sobre ataques para proteger agentes de IA, incluidas las alternativas a NoFly.
+- [Estudio de configuraciones MCP](https://github.com/nofly-org/mcp-config-study): 27.250 servidores MCP de 9.411 repositorios
+  públicos, contrastados con OSV, npm y PyPI.
+- [Estudio de configuraciones de agentes](https://github.com/nofly-org/agent-config-study): qué permiten 67.806 archivos de
+  configuración de agentes de programación en 56.335 repositorios públicos: listas de aprobación, skills, comandos slash,
+  subagentes y marketplaces de plugins.
+- [Benchmark de seguridad de agentes](https://github.com/nofly-org/agent-security-benchmark): 46 casos de ataque y 45 casos
+  benignos que se parecen a un ataque, para puntuar cualquier escáner, con los fallos de NoFly publicados.
+- [Avisos para agentes](https://github.com/nofly-org/agent-advisories): un feed OSV de versiones secuestradas y maliciosas de
+  servidores MCP, dependencias de skills y frameworks de agentes que instalan los agentes de programación.
+- [Configuraciones seguras de agentes](https://github.com/nofly-org/secure-agent-configs): ajustes seguros listos para copiar
+  para Claude Code, Cursor, Codex, Gemini CLI y VS Code Copilot.
+- [Awesome AI Agent Security](https://github.com/nofly-org/awesome-ai-agent-security): las herramientas, estándares y artículos
+  sobre ataques para proteger agentes de IA, incluidas las alternativas a NoFly.
 
 ## Licencia
 

@@ -19,7 +19,7 @@ export function rulesContext(root) {
 
   const managed = new Set(Object.values(RULES_TARGETS).map((t) => t.file));
   const considered = [];
-  for (const a of walkArtifacts(root).slice(0, MAX_RULES_ARTIFACTS)) {
+  for (const a of walkArtifacts(root, { sniff: false }).slice(0, MAX_RULES_ARTIFACTS)) {
     if (managed.has(a.rel)) continue;
     let content;
     try {

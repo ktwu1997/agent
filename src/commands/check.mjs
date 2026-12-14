@@ -33,7 +33,10 @@ async function artifactsInScope(root, single, flags) {
     if (staged !== null) return staged;
   } else {
     const changed = workingChanges(root);
-    if (changed !== null) return touchedArtifacts(root, everything(), changed);
+    if (changed !== null) {
+      const changedSet = new Set(changed);
+      return touchedArtifacts(root, single ? [single] : walkArtifacts(root, { sniff: (rel) => changedSet.has(rel) }), changed);
+    }
   }
   if (!flags.json) console.error(`  ${yellow('⚠')} ${dim('not a git repo (or git unavailable) - checking the whole tree')}`);
   return everything();

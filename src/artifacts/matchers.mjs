@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { PLUGIN_MANIFEST_RE, TOOL_MANIFEST_RE } from '../detect/signals/manifests.mjs';
+import { MAX_SNIFFED_FILES, MAX_SNIFF_BYTES, isSniffCandidate, sniffedKind } from './source-sniff.mjs';
 
 export const ARTIFACT_MATCHERS = [
   { kind: 'plugin', re: PLUGIN_MANIFEST_RE },
@@ -19,6 +20,7 @@ export const ARTIFACT_MATCHERS = [
   { kind: 'hook', re: /(^|\/)\.cursor\/hooks\.json$/i },
   { kind: 'hook', re: /(^|\/)(\.windsurf|\.codeium\/windsurf)\/hooks\.json$/i },
   { kind: 'hook', re: /(^|\/)\.gemini\/settings\.json$/i },
+  { kind: 'hook', re: /(^|\/)\.vscode\/settings\.json$/i },
   { kind: 'hook', re: /(^|\/)\.cline\/hooks\.json$/i },
   { kind: 'hook', re: /(^|\/)\.codex\/hooks\.json$/i },
   { kind: 'hook', re: /(^|\/)(\.github|\.copilot)\/hooks\/[^/]+\.json$/i },
@@ -93,10 +95,16 @@ export function readableEntry(realRoot, full, ent) {
   return {};
 }
 
-export function walkArtifacts(root) {
+/**
+ * Every agent artifact under root. Files without a telltale path are read when they could be an
+ * MCP server or model-loading code; pass sniff: false to skip that, or a function to choose which
+ * of those paths are read.
+ */
+export function walkArtifacts(root, { sniff = true } = {}) {
   const found = [];
   const realRoot = realOr(root);
   const stack = [[root, '']];
+  let sniffed = 0;
   while (stack.length) {
     const [dir, relDir] = stack.pop();
     let entries;
@@ -113,7 +121,16 @@ export function walkArtifacts(root) {
         continue;
       }
       const match = ARTIFACT_MATCHERS.find((m) => m.re.test(rel));
-      if (!match) continue;
+      if (!match) {
+        if (!sniff || sniffed >= MAX_SNIFFED_FILES || !isSniffCandidate(rel) || (typeof sniff === 'function' && !sniff(rel))) continue;
+        const readable = readableEntry(realRoot, full, ent);
+        if (!readable || readable.skip) continue;
+        sniffed++;
+        const read = readRegularFile(full, MAX_SNIFF_BYTES);
+        const kind = read.content ? sniffedKind(rel, read.content) : null;
+        if (kind) found.push({ full, rel, kind, discovered: true, read: { content: read.content } });
+        continue;
+      }
       const readable = readableEntry(realRoot, full, ent);
       if (readable) found.push({ full, rel, kind: match.kind, ...readable });
     }

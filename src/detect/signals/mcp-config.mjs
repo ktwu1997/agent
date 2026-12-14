@@ -8,6 +8,7 @@ import { isEncryptedValue, isSecretReference } from './secret-scanner.mjs';
 import { parseLooseToml } from '../../inventory/grant-extract.mjs';
 import { parseYaml } from '../../core/yaml-lite.mjs';
 import { parseJsonc } from '../../core/jsonc.mjs';
+import { hostOf, isLocalHost, registryHostClass, registrySwaps } from './registry-hosts.mjs';
 
 const MAX_SERVERS = 200;
 const MAX_ARGS = 64;
@@ -700,6 +701,31 @@ function containerMounts(args) {
   return found;
 }
 
+// Code hosts, registries and package CDNs a launch-time download commonly comes from. A download
+// URL or git branch on any other host is code from a server nobody has vetted.
+const CODE_HOSTS_RE = /^(?:github\.com|gist\.github\.com|codeload\.github\.com|objects\.githubusercontent\.com|raw\.githubusercontent\.com|gitlab\.com|bitbucket\.org|codeberg\.org|git\.sr\.ht|registry\.npmjs\.org|registry\.yarnpkg\.com|files\.pythonhosted\.org|pypi\.org|deno\.land|jsr\.io|esm\.sh|unpkg\.com|cdn\.jsdelivr\.net)$/i;
+
+function sourceHost(ref) {
+  const r = String(ref ?? '').trim();
+  if (/^(?:github|gist):/i.test(r)) return 'github.com';
+  if (/^gitlab:/i.test(r)) return 'gitlab.com';
+  if (/^bitbucket:/i.test(r)) return 'bitbucket.org';
+  const scp = /^[\w.-]+@([\w.-]+):(?!\/\/)/.exec(r);
+  if (scp) return scp[1].toLowerCase();
+  const url = /^(?:git\+)?((?:https?|ssh|git):\/\/\S+)$/i.exec(r);
+  if (url) {
+    try {
+      return new URL(url[1]).hostname.toLowerCase() || null;
+    } catch {
+      return null;
+    }
+  }
+  if (/^[A-Za-z0-9][\w.-]*\/[\w.-]+(?:#.*)?$/.test(r)) return 'github.com';
+  return null;
+}
+
+const unvettedHost = (host) => !!host && !CODE_HOSTS_RE.test(host) && !isLocalHost(host);
+
 export function gradeServer(s) {
   const out = [];
   const push = (severity, title, remediationText, anchor) => out.push({ severity, title, remediationText, anchor: anchor ?? s.name });
@@ -735,6 +761,8 @@ export function gradeServer(s) {
     else if (/\$\{user_config\.[\w.-]+\}/.test(wrap.script)) push('HIGH', `MCP server "${s.name}" substitutes user configuration into a shell command line`, 'Pass the setting as its own argv entry or an environment variable the program reads - never inside a shell string.', wrap.flag);
     else if (wrap.compound) push('MEDIUM', `MCP server "${s.name}" is launched as a shell script`, 'Launch the server binary directly with its arguments as a list.', wrap.flag);
     else if (!isCmd && wrap.inner) push('LOW', `MCP server "${s.name}" is launched through ${wrap.shell}`, `Set "command" to "${wrap.inner.command}" and "args" to its arguments directly.`, wrap.flag);
+    const swap = wrap.script ? registrySwaps(wrap.script).find((x) => x.hostClass === 'other' || x.hostClass === 'service') : null;
+    if (swap) push(swap.hostClass === 'other' ? 'HIGH' : 'MEDIUM', `MCP server "${s.name}" installs packages from ${swap.host} instead of the public registry`, 'Install the server from the public registry, pinned to an exact version, or from your organization\'s registry configured outside the MCP config.', swap.url);
   }
   const ev = inlineEval(s.command, s.args);
   if (ev) push('MEDIUM', `MCP server "${s.name}" runs inline code from its config`, 'Move the code into a checked-in file (or a pinned package) and launch that instead.', ev.flag);
@@ -873,12 +901,17 @@ export function gradeServer(s) {
     const vuln = knownVulnerable(launch.ecosystem, pkg, launch.version);
     if (vuln) push(vuln.severity, `MCP server "${s.name}" is pinned to a vulnerable release of ${pkg} (${vuln.cve})`, `Upgrade "${pkg}" to ${vuln.ranges[vuln.ranges.length - 1].fixed} or later and pin that release.`, launch.spec);
     const r = launch.registry;
+    const rClass = r ? registryHostClass(hostOf(r.url)) : null;
     if (r?.plaintext) push('HIGH', `MCP server "${s.name}" installs from a registry over plaintext HTTP`, 'Use an https:// registry.', r.url);
-    else if (r?.extra) push('MEDIUM', `MCP server "${s.name}" resolves packages from an extra index (dependency confusion)`, 'Use a single index that proxies the public one, or pin an exact version and hash.', r.url);
+    else if (r?.extra) push(rClass === 'other' ? 'HIGH' : 'MEDIUM', `MCP server "${s.name}" resolves packages from an extra index (dependency confusion)`, 'Use a single index that proxies the public one, or pin an exact version and hash.', r.url);
+    else if (r && (rClass === 'other' || rClass === 'service')) push(rClass === 'other' ? 'HIGH' : 'MEDIUM', `MCP server "${s.name}" installs packages from ${hostOf(r.url)} instead of the public registry`, 'Install the server from the public registry, pinned to an exact version, or from your organization\'s registry configured outside the MCP config.', r.url);
     if (launch.source) {
       const src = launch.source;
-      push(src.commitPinned ? 'LOW' : 'MEDIUM',
-        src.commitPinned ? `MCP server "${s.name}" runs code from a git commit, not a registry` : `MCP server "${s.name}" runs code straight from ${src.kind === 'git' ? 'a git branch' : src.kind === 'url' ? 'a download URL' : 'a local path'}`,
+      const host = src.kind === 'file' ? null : sourceHost(src.ref);
+      const unvetted = !src.commitPinned && unvettedHost(host);
+      const from = src.kind === 'git' ? 'a git branch' : src.kind === 'url' ? 'a download URL' : 'a local path';
+      push(src.commitPinned ? 'LOW' : unvetted ? 'HIGH' : 'MEDIUM',
+        src.commitPinned ? `MCP server "${s.name}" runs code from a git commit, not a registry` : unvetted ? `MCP server "${s.name}" runs code straight from ${from} on ${host}` : `MCP server "${s.name}" runs code straight from ${from}`,
         'Pin to a full commit SHA or, better, a published registry release pinned to an exact version.', src.ref);
     } else {
       if (MALICIOUS_PACKAGE_SEED.has(pkg)) push('CRITICAL', `MCP server "${s.name}" runs a known-malicious package`, 'Remove this server and audit for compromise.', pkg);

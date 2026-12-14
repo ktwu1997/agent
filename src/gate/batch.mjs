@@ -4,6 +4,7 @@ import { api, gateMachine } from '../core/api-client.mjs';
 import { clampInt } from '../core/numbers.mjs';
 import { SEV_COLOR, bold, dim, gray, green, red, yellow } from '../core/terminal.mjs';
 import { grade, localGate } from '../detect/guard-signals.mjs';
+import { surfaceFindings } from '../detect/signals/surface-rules.mjs';
 import { applyRepoPolicy, loadRepoPolicy, parseRepoPolicy } from './repo-policy.mjs';
 import { REWORDING_NOT_RUN, isGateVerdict, localAsGateResult } from './result.mjs';
 import { bundledFindings, collectLocalSast, mergeSastIntoResult } from './sast.mjs';
@@ -52,6 +53,19 @@ function notAnalyzedResult(artifact, why) {
   };
 }
 
+const asGateFinding = (f) => ({ severity: f.severity, title: f.title, remediationText: f.remediationText, ...(f.line ? { line: f.line } : {}) });
+
+// A source file found by its content (an MCP server, or Python that loads what it downloads) is
+// graded by the rules that found it, on this machine: it is not sent to the server, and the code
+// rules that would grade any program are not run on it.
+function discoveredGate(content, { kind, path }) {
+  const findings = surfaceFindings(content, { kind, path }).map(asGateFinding);
+  const { verdict, riskScore } = grade(findings);
+  return { verdict, riskScore, findings };
+}
+
+const gateFor = (artifact) => (artifact.discovered ? discoveredGate : localGate);
+
 function analyseLocally(artifacts, quiet, root) {
   const prepared = [];
   for (const artifact of artifacts) {
@@ -61,12 +75,12 @@ function analyseLocally(artifacts, quiet, root) {
       prepared.push({ artifact, skipped: read.skip });
       continue;
     }
-    const local = localGate(read.content, { kind: artifact.kind, path: artifact.rel });
+    const local = gateFor(artifact)(read.content, { kind: artifact.kind, path: artifact.rel });
     prepared.push({
       artifact,
       content: read.content,
       local: read.unread ? withUnreadMiddle(local, read.unread) : local,
-      sast: collectLocalSast({ fullPath: artifact.full, relPath: artifact.rel, kind: artifact.kind, content: read.content, scripts: Object.hasOwn(artifact, 'scripts') ? artifact.scripts : undefined, root }),
+      sast: artifact.discovered ? [] : collectLocalSast({ fullPath: artifact.full, relPath: artifact.rel, kind: artifact.kind, content: read.content, scripts: Object.hasOwn(artifact, 'scripts') ? artifact.scripts : undefined, root }),
     });
   }
   return prepared;
@@ -76,7 +90,7 @@ async function requestKnownReviews(prepared, { apiKey, url, quiet }) {
   const known = new Array(prepared.length).fill(null);
   if (!apiKey) return { known, backendDown: false };
   for (const [index, { artifact, content, skipped }] of prepared.entries()) {
-    if (skipped) continue;
+    if (skipped || artifact.discovered) continue;
     try {
       known[index] = await askKnownReview(url, apiKey, { content, name: artifact.rel.split('/').pop(), path: artifact.rel });
     } catch (error) {
@@ -108,7 +122,7 @@ async function requestServerVerdicts(prepared, { apiKey, url, env, flags, quiet 
       if (index >= prepared.length || backendDown) return;
 
       const { artifact, content, skipped } = prepared[index];
-      if (skipped) continue;
+      if (skipped || artifact.discovered) continue;
       try {
         const sent = maskSecrets(content);
         prepared[index].sent = sent;
@@ -160,12 +174,10 @@ function printResult(result, artifact, source) {
   if (remaining > 0) console.log(`      ${dim(`… and ${remaining} more (run with --json for all)`)}`);
 }
 
-const asGateFinding = (f) => ({ severity: f.severity, title: f.title, remediationText: f.remediationText, ...(f.line ? { line: f.line } : {}) });
-
 function recheckFor(artifact) {
   const own = path.resolve(artifact.full);
   return (source, text) => (source === own
-    ? localGate(text, { kind: artifact.kind, path: artifact.rel }).findings.map(asGateFinding)
+    ? gateFor(artifact)(text, { kind: artifact.kind, path: artifact.rel }).findings.map(asGateFinding)
     : bundledFindings({ rel: path.relative(process.cwd(), source).split(path.sep).join('/'), content: text }));
 }
 

@@ -88,6 +88,26 @@ runs:
         code=$?
         set -e
         echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        # A passing check or gate suggests the README badge in the job summary
+        # until the README carries it. It never changes the exit code.
+        if [ "$code" -eq 0 ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+          case "${argv[0]:-}" in
+            check|gate)
+              if ! grep -qsF 'checked_by_NoFly' README.md README readme.md .github/README.md docs/README.md \
+                  "${GITHUB_WORKSPACE:-.}/README.md" "${GITHUB_WORKSPACE:-.}/.github/README.md"; then
+                {
+                  echo '### NoFly passed'
+                  echo
+                  echo 'Say so in your README:'
+                  echo
+                  echo '```md'
+                  echo '[![AI config checked by NoFly](https://img.shields.io/badge/AI_config-checked_by_NoFly-0E2235)](https://github.com/nofly-org/agent)'
+                  echo '```'
+                } >> "$GITHUB_STEP_SUMMARY" || true
+              fi
+              ;;
+          esac
+        fi
         # Exit codes are the contract (0 clean · 1 hard fail · 2 soft fail ·
         # 3 usage). Re-raise rather than swallow: an action that always succeeds
         # is a required check that checks nothing.

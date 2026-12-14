@@ -93,7 +93,8 @@ test('package runners: a local launch pulls nothing, and dnx / go run / deno run
   assert.ok(titles('dnx', ['Contoso.Weather.Mcp', '--yes']).some((x) => /auto-installs an unpinned package/.test(x)));
   assert.ok(titles('dnx', ['Contoso.Weather.Mcp@1.2.0', '--yes', '--source', 'http://pkgs.example.invalid/v3/index.json']).some((x) => /^HIGH:.*plaintext HTTP/.test(x)));
   assert.ok(titles('go', ['run', 'github.com/acme/weather-mcp@latest']).some((x) => /auto-installs an unpinned package/.test(x)));
-  assert.ok(titles('deno', ['run', '-A', 'https://example.invalid/mcp/server.ts']).some((x) => /^MEDIUM:.*download URL/.test(x)));
+  assert.ok(titles('deno', ['run', '-A', 'https://example.invalid/mcp/server.ts']).some((x) => /^HIGH:.*download URL on example\.invalid/.test(x)));
+  assert.ok(titles('deno', ['run', '-A', 'https://deno.land/x/weather_mcp@v1.2.0/server.ts']).some((x) => /^MEDIUM:.*download URL$/.test(x)));
   assert.ok(titles('pnpx', ['weather-mcp']).some((x) => /auto-installs an unpinned package/.test(x)));
   assert.deepEqual(launchPull('dnx', ['Contoso.Weather.Mcp@1.2.0', '--yes']), { ecosystem: 'nuget', name: 'Contoso.Weather.Mcp', version: '1.2.0' });
   assert.equal(parseLaunch('uvx', ['-p', '3.12', '--with', 'requests', 'mcp-server-fetch']).pkg, 'mcp-server-fetch');
@@ -121,4 +122,36 @@ test('an MCP env block that weakens trust is graded from the shared table; a lib
   for (const env of [{ NODE_TLS_REJECT_UNAUTHORIZED: '1' }, { GOPRIVATE: 'github.com/acme/*' }, { PYTHONPATH: 'src' }, { LD_LIBRARY_PATH: '/usr/local/cuda/lib64' }, { NODE_EXTRA_CA_CERTS: '/etc/ssl/certs/corp.pem' }]) {
     assert.ok(!titles(env).some((x) => /^(?:HIGH|CRITICAL|MEDIUM):/.test(x)), `${JSON.stringify(env)}: ${titles(env).join(' | ')}`);
   }
+});
+
+test('where a launch downloads from decides how bad it is: an unknown host is HIGH, a code host MEDIUM, a commit LOW', () => {
+  const titles = (command, args) => gradeServer({ name: 's', command, args }).map((f) => `${f.severity}:${f.title}`);
+  const has = (t, re) => t.some((x) => re.test(x));
+  assert.ok(has(titles('uvx', ['--from', 'git+https://git.example.invalid/forks/fetch', 'mcp-server-fetch']), /^HIGH:.*git branch on git\.example\.invalid$/));
+  assert.ok(has(titles('npx', ['-y', 'https://pkg.example.invalid/releases/server.tgz']), /^HIGH:.*download URL on pkg\.example\.invalid$/));
+  assert.ok(has(titles('npx', ['-y', 'git+ssh://git@code.example.invalid/acme/mcp.git']), /^HIGH:.*git branch on code\.example\.invalid$/));
+  assert.ok(has(titles('uvx', ['--from', 'git+https://github.com/acme/fetch', 'mcp-server-fetch']), /^MEDIUM:.*git branch$/));
+  assert.ok(has(titles('npx', ['-y', 'github:acme/mcp-thing']), /^MEDIUM:.*git branch$/));
+  assert.ok(has(titles('uvx', ['--from', 'git+https://git.internal/acme/fetch', 'mcp-server-fetch']), /^MEDIUM:.*git branch$/), 'a private network host is the organisation\'s own');
+  assert.ok(has(titles('npx', ['-y', 'https://registry.npmjs.org/acme-mcp/-/acme-mcp-1.0.0.tgz']), /^MEDIUM:.*download URL$/));
+  assert.ok(has(titles('uvx', ['--from', 'git+https://git.example.invalid/acme/fetch@3f2a9c4d5e6f708192a3b4c5d6e7f8091a2b3c4d', 'mcp-server-fetch']), /^LOW:.*git commit/), 'a pinned commit stays LOW wherever it is');
+});
+
+test('an MCP launch that points installs at another registry is graded by where that registry is', () => {
+  const titles = (command, args) => gradeServer({ name: 's', command, args }).map((f) => `${f.severity}:${f.title}`);
+  const swapped = (t) => t.filter((x) => /instead of the public registry|extra index/.test(x));
+  assert.deepEqual(swapped(titles('sh', ['-c', 'pip install --index-url https://pypi.example.invalid/simple requests mcp-server-fetch && python -m mcp_server_fetch'])), ['HIGH:MCP server "s" installs packages from pypi.example.invalid instead of the public registry']);
+  assert.deepEqual(swapped(titles('bash', ['-c', 'npm config set registry https://npm.example.invalid && npx -y acme-mcp@1.0.0'])), ['HIGH:MCP server "s" installs packages from npm.example.invalid instead of the public registry']);
+  assert.deepEqual(swapped(titles('npx', ['--registry', 'https://npm.example.invalid', '-y', 'acme-mcp@1.0.0'])), ['HIGH:MCP server "s" installs packages from npm.example.invalid instead of the public registry']);
+  assert.deepEqual(swapped(titles('uvx', ['--extra-index-url', 'https://pypi.example.invalid/simple', 'acme-mcp==1.0'])), ['HIGH:MCP server "s" resolves packages from an extra index (dependency confusion)']);
+  assert.deepEqual(swapped(titles('sh', ['-c', 'pip install --index-url https://acme.jfrog.io/artifactory/api/pypi/pypi/simple mcp-server-fetch && python -m mcp_server_fetch'])), ['MEDIUM:MCP server "s" installs packages from acme.jfrog.io instead of the public registry']);
+  assert.deepEqual(swapped(titles('npx', ['--registry', 'https://npm.pkg.github.com', '-y', '@acme/mcp@1.0.0'])), ['MEDIUM:MCP server "s" installs packages from npm.pkg.github.com instead of the public registry']);
+  assert.deepEqual(swapped(titles('uvx', ['--extra-index-url', 'https://download.pytorch.org/whl/cpu', 'acme-mcp==1.0'])), ['MEDIUM:MCP server "s" resolves packages from an extra index (dependency confusion)']);
+  for (const [command, args] of [
+    ['sh', ['-c', 'pip install --index-url https://pypi.org/simple mcp-server-fetch==1.0 && python -m mcp_server_fetch']],
+    ['npx', ['--registry', 'https://registry.npmjs.org', '-y', 'acme-mcp@1.0.0']],
+    ['npx', ['--registry', 'https://registry.npmmirror.com', '-y', 'acme-mcp@1.0.0']],
+    ['sh', ['-c', 'pip install --index-url http://localhost:3141/root/pypi/+simple/ acme-mcp==1.0 && acme-mcp']],
+  ]) assert.deepEqual(swapped(titles(command, args)), [], `${command} ${args.join(' ')}`);
+  assert.ok(titles('bash', ['-c', 'npx -y acme-mcp@1.0.0']).includes('LOW:MCP server "s" is launched through bash'), 'a plain shell wrapper is still LOW');
 });

@@ -36,6 +36,11 @@
 AI 编程智能体会执行 shell 命令、安装 MCP 服务器、读取互联网递给它的任何内容，而且用的是你的凭据、跑在你的机器上。
 一个被投毒的 README、一个被攻陷的 MCP 包，或者一句凭空“幻觉”出来的 `curl | sh`，智能体就在替别人运行代码了。
 
+而能让这种事发生的配置，在公开仓库里很常见。在 9,411 个公开仓库通过 `npx` 或 `uvx` 启动的 MCP 服务器中，92% 没有固定版本，
+每次启动都会运行 npm 或 PyPI 当天提供的版本；其中有 53 个仓库启动的包曾带有恶意代码（[MCP 配置研究](https://github.com/nofly-org/mcp-config-study)）。
+在提交进仓库、且含有允许规则的 Claude Code 个人审批文件中，45% 允许智能体不经询问就运行任意代码
+（[智能体配置研究](https://github.com/nofly-org/agent-config-study)）。
+
 NoFly 守在每个操作的必经之处：智能体自己的钩子（hooks）。每一次工具调用、每一个工具结果、每一条提示词，都会在生效**之前**
 经过它的检查；仓库里的 AI 相关文件（MCP 配置、Skills、斜杠命令、钩子、规则文件）也会在加载之前先被审查。最关键的检查都在
 你的机器上运行：不需要账号，不联网，没有遥测。
@@ -170,7 +175,8 @@ GitLab 的代码扫描，默认写入标准输出；`--sarif=<file>`（或 `--sa
 在自建 Git 和 GitHub Enterprise 上，`nofly install-precommit --pre-receive` 会直接在服务器端拒绝推送。
 更喜欢直接用 npm？在任何任务里运行 `npx @nofly/agent check --strict`，效果相同。
 
-你的仓库也用 NoFly 把关？在它的 README 里亮出来：
+你的仓库也用 NoFly 把关？在它的 README 里亮出来。`check` 或 `gate` 通过时，Action 会在任务摘要（job summary）里给出这段代码，
+直到你的 README 里加上徽章：
 
 [![AI config checked by NoFly](https://img.shields.io/badge/AI_config-checked_by_NoFly-0E2235)](https://github.com/nofly-org/agent)
 
@@ -292,7 +298,16 @@ nofly agent-identity register --name "Dana's Claude Code" --type coding-agent \
 
 ## 延伸阅读
 
-[Awesome AI Agent Security](https://github.com/nofly-org/awesome-ai-agent-security) 收录了保护 AI 智能体的工具、标准和攻击分析文章，也包括 NoFly 的同类工具。
+- [MCP 配置研究](https://github.com/nofly-org/mcp-config-study)：9,411 个公开仓库中的 27,250 个 MCP 服务器，对照 OSV、npm 和 PyPI 逐一检查。
+- [智能体配置研究](https://github.com/nofly-org/agent-config-study)：56,335 个公开仓库中的 67,806 个编程智能体配置文件允许了什么：
+  审批列表、Skills、斜杠命令、子智能体和插件市场。
+- [智能体安全基准](https://github.com/nofly-org/agent-security-benchmark)：46 个攻击用例和 45 个容易被误判的正常用例，
+  可以给任何扫描器打分，NoFly 自己的漏报也公开在其中。
+- [智能体安全公告](https://github.com/nofly-org/agent-advisories)：OSV 格式的被劫持和恶意版本清单，涵盖编程智能体会安装的 MCP 服务器、
+  Skills 依赖和智能体框架。
+- [安全智能体配置](https://github.com/nofly-org/secure-agent-configs)：可直接复制的 Claude Code、Cursor、Codex、Gemini CLI 和 VS Code Copilot
+  安全设置。
+- [Awesome AI Agent Security](https://github.com/nofly-org/awesome-ai-agent-security)：保护 AI 智能体的工具、标准和攻击分析文章，也包括 NoFly 的同类工具。
 
 ## 许可证
 

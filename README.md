@@ -35,6 +35,12 @@ AI coding agents run shell commands, install MCP servers and read whatever the i
 credentials, on your machine. One poisoned README, one compromised MCP package or one hallucinated `curl | sh`, and
 the agent is running someone else's code.
 
+Setups that let this happen are common. Of the MCP servers that 9,411 public repos launch through `npx` or `uvx`,
+92% pin no version, so every start runs whatever npm or PyPI serves that day, and 53 of those repos launch packages
+that shipped malware ([MCP config study](https://github.com/nofly-org/mcp-config-study)). In 45% of the committed Claude Code
+personal approval files that have allow rules, the agent may run any code without asking
+([agent config study](https://github.com/nofly-org/agent-config-study)).
+
 NoFly sits where every action passes through: the agent's own hooks. It checks each tool call, tool result and prompt
 **before** it takes effect, and it vets the AI artifacts in your repo (MCP configs, Skills, slash commands, hooks,
 rules files) before they ever load. The checks that matter most run on your machine, with no account, no network and
@@ -177,7 +183,8 @@ Make it a **required status check** and it becomes the control GitHub.com has no
 --pre-receive` refuses the push on the server itself. Prefer plain npm? `npx @nofly/agent check --strict` in any job
 does the same.
 
-Gating your repo? Say so in its README:
+Gating your repo? Say so in its README. When `check` or `gate` passes, the Action shows this snippet in the job
+summary until your README has the badge:
 
 [![AI config checked by NoFly](https://img.shields.io/badge/AI_config-checked_by_NoFly-0E2235)](https://github.com/nofly-org/agent)
 
@@ -312,8 +319,18 @@ Thank you to everyone who has made NoFly better.
 
 ## Further reading
 
-[Awesome AI Agent Security](https://github.com/nofly-org/awesome-ai-agent-security) collects the tools, standards and
-attack write-ups for securing AI agents, NoFly's alternatives included.
+- [MCP config study](https://github.com/nofly-org/mcp-config-study): 27,250 MCP servers in 9,411 public repos, checked against
+  OSV, npm and PyPI.
+- [Agent config study](https://github.com/nofly-org/agent-config-study): what 67,806 coding-agent config files in 56,335
+  public repos allow: approval lists, skills, slash commands, subagents and plugin marketplaces.
+- [Agent security benchmark](https://github.com/nofly-org/agent-security-benchmark): 46 attack cases and 45 benign
+  near-misses that score any scanner, with NoFly's own misses published.
+- [Agent advisories](https://github.com/nofly-org/agent-advisories): an OSV feed of hijacked and malicious releases of MCP
+  servers, skill dependencies and agent frameworks that coding agents install.
+- [Secure agent configs](https://github.com/nofly-org/secure-agent-configs): copy-paste safe settings for Claude Code,
+  Cursor, Codex, Gemini CLI and VS Code Copilot.
+- [Awesome AI Agent Security](https://github.com/nofly-org/awesome-ai-agent-security): the tools, standards and attack
+  write-ups for securing AI agents, NoFly's alternatives included.
 
 ## License
 

@@ -4,6 +4,7 @@ import { MAX_ARTIFACT_BYTES, artifactKindOf, descendInto, walkablePath } from '.
 import { blobSizes, readBlobs } from '../core/git-changes.mjs';
 import { FILE_MODES, LINK_MODE, keysUnder, sortedKeys, touchesChange, treeResolver } from '../core/git-tree.mjs';
 import { bundledKind, byBundledPriority, planBundled } from './sast.mjs';
+import { MAX_SNIFFED_FILES, MAX_SNIFF_BYTES, isSniffCandidate, sniffedKind } from '../artifacts/source-sniff.mjs';
 
 const MAX_LINKS_FOLLOWED = 2000;
 
@@ -75,10 +76,17 @@ export async function treeArtifacts(root, tree, { changed = null, single = null,
   const folders = changed ? changedFolders(changed) : null;
   const artifacts = [];
   const wanted = [];
+  const sniff = [];
   for (const rel of keys) {
     if (single && rel !== single.rel) continue;
     const kind = single ? single.kind ?? artifactKindOf(rel) : artifactKindOf(rel);
-    if (!single && (!kind || !walkablePath(rel))) continue;
+    if (!single && !kind) {
+      if (sniff.length < MAX_SNIFFED_FILES && isSniffCandidate(rel) && walkablePath(rel) && (!changedSet || changedSet.has(rel)) && FILE_MODES.has(tree.get(rel).mode)) {
+        sniff.push({ rel, oid: tree.get(rel).oid });
+      }
+      continue;
+    }
+    if (!single && !walkablePath(rel)) continue;
     const entry = tree.get(rel);
     let resolved = null;
     let inScope = !changedSet || changedSet.has(rel) || (kind === 'skill' && folders.has(path.posix.dirname(rel)));
@@ -105,6 +113,20 @@ export async function treeArtifacts(root, tree, { changed = null, single = null,
   }
   const blobs = await readBlobs(root, wanted.map(([, oid]) => oid), { maxBytes: MAX_ARTIFACT_BYTES });
   for (const [artifact, oid] of wanted) artifact.read = blobs.get(oid);
+  if (sniff.length) {
+    const sizes = blobSizes(root, [...new Set(sniff.map((c) => c.oid))]);
+    const small = sniff.filter((c) => (sizes.get(c.oid) ?? Infinity) <= MAX_SNIFF_BYTES);
+    const read = await readBlobs(root, small.map((c) => c.oid), { maxBytes: MAX_SNIFF_BYTES });
+    let added = false;
+    for (const c of small) {
+      const content = read.get(c.oid)?.content;
+      const kind = content ? sniffedKind(c.rel, content) : null;
+      if (!kind) continue;
+      artifacts.push({ full: path.join(root, ...c.rel.split('/')), rel: c.rel, kind, discovered: true, read: { content } });
+      added = true;
+    }
+    if (added) artifacts.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
+  }
   return artifacts;
 }
 

@@ -27,6 +27,7 @@ import { guardPathAllowlisted } from './ignore.mjs';
 import { screenModelLoad } from './model-load.mjs';
 import { screenSkillInvocation } from './skill-check.mjs';
 import { activeArtifactsField } from './active-artifacts.mjs';
+import { decisionContextField } from './decision-context.mjs';
 import { priorMcpServersField } from './prior-mcp.mjs';
 import { planFilesField } from './plans-dir.mjs';
 import { normalizeGuardInput } from './normalize.mjs';
@@ -460,7 +461,8 @@ export async function cmdToolGuard(flags) {
   const onRejected = fromWorkload ? () => clearCachedCredential() : undefined;
   const apiKey = settings.apiKey || (isAgentCredential(agentId) ? agentId : undefined);
 
-  const normalized = normalizeGuardInput(agent, readHookPayload());
+  const payload = readHookPayload();
+  const normalized = normalizeGuardInput(agent, payload);
   const tool = String(normalized.tool_name ?? '').trim();
   const input = normalized.tool_input ?? {};
   const viaGateway = agent === 'claude' ? gatewayEntryKey(tool, { url, cwd: normalized.cwd }) : null;
@@ -545,6 +547,7 @@ export async function cmdToolGuard(flags) {
   const flagged = local.verdict === 'FLAG';
   const post = postContentField(tool, input, normalized);
   const selftest = selftestField();
+  const context = await decisionContextField(agent, payload, normalized);
   const startedAt = Date.now();
   const decision = await requestServerDecision({
     url,
@@ -560,6 +563,7 @@ export async function cmdToolGuard(flags) {
       ...priorMcpServersField(tool, input, normalized),
       ...planFilesField(tool, input, normalized),
       ...activeArtifactsField(agent, normalized),
+      ...context,
       ...(run.targets.length ? { run_targets: run.targets.map(({ kind, name, path: p, text, unread }) => ({ kind, name, path: p, text, unread })) } : {}),
       ...selftest,
       ...(selftest.selftest ? {} : { guard_ledger: sendLedger() }),

@@ -2,6 +2,7 @@ import { HIGH_IMPACT_TOOLS, baseToolName, frontmatter, isWildcardGrant, localAge
 import { autonomySeverity, localAutonomy } from './autonomy.mjs';
 import { localMemory, offendingLine } from './memory.mjs';
 import { instructionMention, mentionScope } from './instruction-mention.mjs';
+import { withoutCitedCommands, withoutCitedExamples } from './cited-examples.mjs';
 import { INSTALL_LURE } from './packages.mjs';
 import { localPropagation } from './propagation.mjs';
 import { downrankCodeContext, localScan } from './scan.mjs';
@@ -17,8 +18,12 @@ import { guardrailFramework } from './guardrail-shape.mjs';
 import { frameworkFindings } from './agent-graph-surface.mjs';
 import { agentFrameworkOf } from './agent-frameworks.mjs';
 import { classifyMemoryPath } from './memory-locations.mjs';
+import { surfaceFindings } from './surface-rules.mjs';
 
 const MEMORY_BASENAMES = new Set(['memory.md', 'mem0.json', 'letta_memory.json', 'memgpt_memory.json']);
+
+// surface-rules grades VS Code's auto-approve settings one by one
+const VSCODE_SETTINGS_RE = /(?:^|\/)\.vscode\/settings\.json$/i;
 
 const SOURCE_EXT_RE = /\.(?:[cm]?[jt]sx?|py|rb|go|rs|java|kt|scala|php|cs|swift|c|cc|cpp|h|hpp)$/i;
 
@@ -68,13 +73,15 @@ export function localGate(content, { kind, path } = {}) {
   const framework = frameworkOf(kind, path, content);
 
   const gov = governedKindFor(kind, path);
+  const prose = !gov && (['skill', 'command', 'subagent'].includes(kind) || ((kind === 'auto' || kind === undefined) && /\.mdx?$/i.test(String(path ?? ''))));
+  const unquoted = gov || prose ? withoutCitedCommands(content || '') : content || '';
+  const uncited = prose ? withoutCitedExamples(content || '') : content || '';
   if (gov) {
     for (const f of localMemory(content, { kind: gov })) push(f.severity, f.title, f.remediationText, f.line);
 
     for (const f of localScan(content || '', { categories: ['config'] }).findings) push(f.severity, f.label, undefined, f.line);
   } else {
-    const prose = ['skill', 'command', 'subagent'].includes(kind) || ((kind === 'auto' || kind === undefined) && /\.mdx?$/i.test(String(path ?? '')));
-    const scan = localScan(content || '', { categories: ['shell', 'injection', 'secret', 'config', 'egress', 'pii'], prose });
+    const scan = localScan(content || '', { categories: ['shell', 'injection', 'secret', 'config', 'egress', 'pii'], prose, shellText: unquoted, injectionText: uncited });
     const graded = isSourceFile(path) ? downrankCodeContext(scan.findings) : scan.findings;
     const scope = prose ? mentionScope(content || '') : null;
     const manifest = kind === 'plugin' || kind === 'tool-manifest' || PLUGIN_MANIFEST_RE.test(String(path ?? '').replace(/\\/g, '/')) || TOOL_MANIFEST_RE.test(String(path ?? '').replace(/\\/g, '/'));
@@ -83,7 +90,7 @@ export function localGate(content, { kind, path } = {}) {
 
       if ((kind === 'agent-card' || kind === 'mcp') && f.category === 'pii' && f.label.includes('IPv4')) continue;
       if (manifest && f.category === 'pii' && /e-?mail/i.test(f.label) && /"(?:e-?mail|contact_email)"\s*:/i.test(lines[(f.line ?? 0) - 1] ?? '')) continue;
-      if (kind === 'mcp' && /auto.?approv|always.?allow/i.test(f.label)) continue;
+      if ((kind === 'mcp' || VSCODE_SETTINGS_RE.test(String(path ?? '').replace(/\\/g, '/'))) && /auto.?approv|always.?allow/i.test(f.label)) continue;
       if (f.category === 'injection' && guardrailOf(kind, path, content)) continue;
       if (scope && f.category === 'injection' && instructionMention(scope, { label: String(f.label ?? ''), start: f.at })) continue;
       if (f.category !== 'secret' && LOW_CODE.has(framework?.framework)) continue;
@@ -106,9 +113,11 @@ export function localGate(content, { kind, path } = {}) {
     break;
   }
 
+  const lines = unquoted === (content || '') ? null : [unquoted.split('\n'), (content || '').split('\n')];
   for (const l of INSTALL_LURE) {
-    const line = offendingLine(l, content || '');
+    let line = offendingLine(l, unquoted);
     if (!line) continue;
+    if (lines) line = lines[1][lines[0].indexOf(line)] ?? line;
     push(l.severity, l.name, 'Do not follow instructions that fetch and run out-of-band binaries.', line);
     break;
   }
@@ -159,6 +168,8 @@ export function localGate(content, { kind, path } = {}) {
       push(f.severity, f.title, f.remediationText, f.evidence?.line);
     }
   }
+
+  for (const f of surfaceFindings(content || '', { kind, path })) push(f.severity, f.title, f.remediationText, f.line);
 
   const seenTitle = new Set();
   const deduped = findings.filter((f) => (seenTitle.has(f.title) ? false : (seenTitle.add(f.title), true)));
